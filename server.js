@@ -1,39 +1,43 @@
-import express from "express";
-import cors from "cors";
-import e from "express";
+import http from 'http';
+import fs from 'fs';
+import { WebSocketServer } from 'ws';
+import { url } from 'inspector';
 
-const app = express();
+const PORT = 3001;
 
-app.use(cors({ optionsSuccessStatus: 200 }));
-
-app.use(express.static("public"));
-
-app.get("/", (_req, res) => {
-  res.sendFile(import.meta.dirname + "/views/index.html");
+const server = http.createServer((req, res) => {
+    fs.readFile("./public/index.html", (err, data) => {
+        res.writeHead(200, { "Content-Type": "text/html"});
+        res.end(data);
+    });
 });
 
-// Do not change code above this line
-app.get("/api", (req, res) => {
-  const currentDate = new Date()
-  res.json({unix: currentDate.getTime(), utc: currentDate.toUTCString()})
-} )
+const wss = new WebSocketServer({ server });
 
-app.get("/api/:date", (req, res) => {
-    try {
-      const dateInput = new Date(Number(req.params.date) || req.params.date)
-      if (!dateInput.getTime()) {
-        throw new Error() 
-        }
-      res.json({ unix: dateInput.getTime(), utc: dateInput.toUTCString()})
-        }
-    catch {
-      res.json({error: "Invalid Date"})
-      }
-    }
-  )
-// Do not change code below this line
+wss.on("connection", (socket, req) => {
+    const username = new URL(req.url, "http://localhost").searchParams.get("username");
+    wss.clients.forEach((client) => {
+        if (client.readyState === WebSocket.OPEN){
+            client.send(JSON.stringify({"type": "system", "text": `${username} joined`}));
+        };
+    });
+    socket.on("message", (data) => {
+        const { username, text} = JSON.parse(data);
+        wss.clients.forEach((client) => {
+            if (client.readyState === WebSocket.OPEN) {
+                client.send(JSON.stringify({"type": "chat", username, text}));
+            };
+        });
+    });
+    socket.on("close", () => {
+        wss.clients.forEach((client) => {
+            if (client.readyState === WebSocket.OPEN) {
+                client.send(JSON.stringify({ "type": "system", "text": `${username} left`}));
+            }
+        });
+    });
+});
 
-const PORT = 8000;
-const listener = app.listen(PORT, function () {
-  console.log("Your app is listening on port " + listener.address().port);
+server.listen(PORT, () => {
+    console.log("Chat server running at http://localhost:3001")
 });
